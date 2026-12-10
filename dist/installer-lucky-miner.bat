@@ -126,7 +126,6 @@ function Inscription {
     if ($r -and $r.statut -eq 'acceptee') {
       $script:Adresse = $r.adresse; $script:Id = $r.id; $script:Nom = $r.nom; $script:Jeton = $r.jeton
       $script:CleTailscale = $r.cle_tailscale; $script:Identifiant = $r.identifiant
-      Remove-Item -LiteralPath $fichier -ErrorAction SilentlyContinue
       Write-Host ''
       Ok 'Julien a accepte : installation'
       return
@@ -191,8 +190,13 @@ function Main {
 
   # 3. Bibliothèques de calcul sur carte graphique.
   Etape 'Bibliotheques de calcul (pyopencl, numpy)'
-  & $Python -m pip install --quiet --disable-pip-version-check --upgrade pyopencl numpy 2>&1 | Out-Null
-  if ($LASTEXITCODE -eq 0) { Ok 'installees' } else { Write-Host '    Echec : le minage sur carte graphique ne sera pas possible.' -ForegroundColor Yellow }
+  # pip écrit ses avertissements sur la sortie d'erreur : avec ErrorActionPreference=Stop,
+  # PowerShell 5 les prendrait pour des erreurs. On ne regarde que son code de retour.
+  $ErrorActionPreference = 'Continue'
+  & $Python -m pip install --quiet --disable-pip-version-check --no-warn-script-location --upgrade pyopencl numpy *> $null
+  $codePip = $LASTEXITCODE
+  $ErrorActionPreference = 'Stop'
+  if ($codePip -eq 0) { Ok 'installees' } else { Write-Host '    Echec : le minage sur carte graphique ne sera pas possible.' -ForegroundColor Yellow }
 
   # 4. L'agent du Lucky Miner.
   Etape "Lucky Miner dans $Dossier"
@@ -223,6 +227,7 @@ function Main {
   Get-Content (Join-Path $Dossier 'agent.log') -Tail 6 -ErrorAction SilentlyContinue
   Write-Host ''
   Write-Host "  C'est fini ! Ton PC apparait dans le panneau : $Adresse" -ForegroundColor Green
+  Remove-Item -LiteralPath (Join-Path $Dossier 'demande.json') -ErrorAction SilentlyContinue
   if ($Identifiant) {
     Write-Host "  Connecte-toi avec ton nom d'utilisateur « $Identifiant » et ton mot de passe."
     Start-Process $Adresse

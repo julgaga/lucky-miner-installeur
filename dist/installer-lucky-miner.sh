@@ -117,7 +117,6 @@ print(json.dumps({"utilisateur": os.environ["U"], "mot_de_passe": os.environ["M"
       acceptee)
         ADRESSE=$(champ adresse <<<"$rep"); ID=$(champ id <<<"$rep"); NOM=$(champ nom <<<"$rep")
         JETON=$(champ jeton <<<"$rep"); CLE_TAILSCALE=$(champ cle_tailscale <<<"$rep"); IDENTIFIANT=$(champ identifiant <<<"$rep")
-        rm -f "$f"
         ok 'Julien a accepté : installation'
         return ;;
       refusee) rm -f "$f"; erreur 'Julien a refusé la demande.' ;;
@@ -233,6 +232,7 @@ sleep 25
 journalctl --user -u lucky-agent -n 6 --no-pager -o cat || true
 echo
 printf "  \033[1;32mC'est fini ! Ton PC apparaît dans le panneau : %s\033[0m\n" "$ADRESSE"
+rm -f "$DOSSIER/demande.json"
 if [ -n "$IDENTIFIANT" ]; then
   echo "  Connecte-toi avec ton nom d'utilisateur « $IDENTIFIANT » et ton mot de passe."
   command -v xdg-open >/dev/null && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && xdg-open "$ADRESSE" >/dev/null 2>&1 &
