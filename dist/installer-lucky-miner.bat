@@ -21,23 +21,8 @@ $Nom = '__NOM__'
 $Jeton = '__JETON__'
 $CleTailscale = '__CLE_TAILSCALE__'
 $VersionPython = '3.13.17'
-
-# Installeur générique (release GitHub) : les valeurs viennent du code d'installation
-# que Julien copie depuis le panneau (LM1-…, base64 de « adresse|id|nom|jeton|clé »).
-if ($Adresse.StartsWith('__')) {
-  Write-Host ''
-  Write-Host "  Colle le code d'installation que Julien t'a envoye (il commence par LM1-) :"
-  $code = (Read-Host '  >') -replace '\s', ''
-  try {
-    if (-not $code.StartsWith('LM1-')) { throw 'x' }
-    $v = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($code.Substring(4))).Split('|')
-    $Adresse, $Id, $Nom, $Jeton, $CleTailscale = $v[0], $v[1], $v[2], $v[3], $v[4]
-    if (-not $Adresse.StartsWith('https://') -or -not $Jeton) { throw 'x' }
-  } catch {
-    Write-Host '  Code invalide (mal copie ?).' -ForegroundColor Red
-    exit 1
-  }
-}
+$Inscription = 'https://serveur.tail7d5b8d.ts.net/lucky-inscription'
+$Identifiant = ''
 
 $Dossier = Join-Path $env:LOCALAPPDATA 'LuckyMiner'
 $Python = Join-Path $env:LOCALAPPDATA 'Programs\Python\Python313\python.exe'
@@ -60,14 +45,110 @@ function EnAdmin($script) {
   } finally { Remove-Item -LiteralPath $tmp -ErrorAction SilentlyContinue }
 }
 
+# ---------- Inscription (installeur générique de la release GitHub) ----------
+# Le pote crée son compte dans une petite fenêtre ; la demande part au serveur,
+# Julien l'accepte dans son panneau, et l'installeur reçoit alors de quoi relier le
+# PC (jeton de la machine, clé Tailscale). On peut fermer et relancer pendant
+# l'attente : la demande est gardée dans demande.json.
+
+function Formulaire {
+  Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+  [Windows.Forms.Application]::EnableVisualStyles()
+  $f = New-Object Windows.Forms.Form
+  $f.Text = 'Lucky Miner : creer ton compte'
+  $f.ClientSize = New-Object Drawing.Size(380, 300)
+  $f.StartPosition = 'CenterScreen'; $f.FormBorderStyle = 'FixedDialog'; $f.MaximizeBox = $false; $f.TopMost = $true
+  $f.Font = New-Object Drawing.Font('Segoe UI', 10)
+  $intro = New-Object Windows.Forms.Label
+  $intro.Text = "Cree ton compte pour le panneau de Julien.`nIl servira a suivre et piloter ton PC."
+  $intro.SetBounds(16, 12, 350, 42); $f.Controls.Add($intro)
+  $champs = @{}
+  $y = 62
+  foreach ($c in @(@('u', "Nom d'utilisateur", $false), @('m1', 'Mot de passe (8 caracteres ou plus)', $true),
+                   @('m2', 'Confirme le mot de passe', $true), @('pc', 'Nom de ce PC', $false))) {
+    $l = New-Object Windows.Forms.Label; $l.Text = $c[1]; $l.SetBounds(16, $y, 350, 20); $f.Controls.Add($l)
+    $b = New-Object Windows.Forms.TextBox; $b.SetBounds(16, $y + 20, 348, 24); $b.UseSystemPasswordChar = $c[2]
+    $f.Controls.Add($b); $champs[$c[0]] = $b; $y += 52
+  }
+  $champs['pc'].Text = $env:COMPUTERNAME
+  $ok = New-Object Windows.Forms.Button; $ok.Text = 'Envoyer la demande'; $ok.SetBounds(200, $y + 4, 164, 30)
+  $ok.DialogResult = 'OK'; $f.AcceptButton = $ok; $f.Controls.Add($ok)
+  $f.ClientSize = New-Object Drawing.Size(380, ($y + 48))
+  if ($f.ShowDialog() -ne 'OK') { return $null }
+  return @{ u = $champs['u'].Text.Trim(); m1 = $champs['m1'].Text; m2 = $champs['m2'].Text; pc = $champs['pc'].Text.Trim() }
+}
+
+function Prevenir($texte) {
+  Add-Type -AssemblyName System.Windows.Forms
+  [Windows.Forms.MessageBox]::Show($texte, 'Lucky Miner') | Out-Null
+}
+
+function Inscription {
+  New-Item -ItemType Directory -Force -Path $Dossier | Out-Null
+  $fichier = Join-Path $Dossier 'demande.json'
+  Etape 'Creation de ton compte'
+  if (Test-Path $fichier) {
+    $d = Get-Content $fichier -Raw | ConvertFrom-Json
+    Ok 'demande deja envoyee'
+  } else {
+    while ($true) {
+      $v = Formulaire
+      if (-not $v) { throw 'Installation annulee.' }
+      if ($v.u.Length -lt 3) { Prevenir "Nom d'utilisateur : 3 caracteres au moins."; continue }
+      if ($v.m1.Length -lt 8) { Prevenir 'Mot de passe : 8 caracteres au moins.'; continue }
+      if ($v.m1 -cne $v.m2) { Prevenir 'Les deux mots de passe sont differents.'; continue }
+      $corps = @{ utilisateur = $v.u; mot_de_passe = $v.m1; machine = $(if ($v.pc) { $v.pc } else { $env:COMPUTERNAME }); systeme = 'windows' } | ConvertTo-Json
+      try {
+        $d = Invoke-RestMethod "$Inscription/demande" -Method Post -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($corps)) -TimeoutSec 20
+      } catch {
+        $msg = $null
+        try { $msg = ($_.ErrorDetails.Message | ConvertFrom-Json).erreur } catch { }
+        if ($msg) { Prevenir $msg; continue }
+        throw "Le serveur d'inscription ne repond pas ($Inscription)."
+      }
+      $d | ConvertTo-Json | Set-Content -LiteralPath $fichier -Encoding UTF8
+      Ok 'demande envoyee a Julien'
+      break
+    }
+  }
+  Write-Host '    En attente : Julien doit accepter ta demande dans son panneau.' -ForegroundColor Yellow
+  Write-Host "    Tu peux laisser cette fenetre ouverte, ou la fermer et relancer l'installeur plus tard." -ForegroundColor Yellow
+  while ($true) {
+    $r = $null
+    try {
+      $r = Invoke-RestMethod "$Inscription/demande/$($d.demande)" -Headers @{ Authorization = "Bearer $($d.secret)" } -TimeoutSec 20
+    } catch {
+      if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 404) {
+        Remove-Item -LiteralPath $fichier -ErrorAction SilentlyContinue
+        throw "Demande expiree : relance l'installeur."
+      }
+    }
+    if ($r -and $r.statut -eq 'acceptee') {
+      $script:Adresse = $r.adresse; $script:Id = $r.id; $script:Nom = $r.nom; $script:Jeton = $r.jeton
+      $script:CleTailscale = $r.cle_tailscale; $script:Identifiant = $r.identifiant
+      Remove-Item -LiteralPath $fichier -ErrorAction SilentlyContinue
+      Write-Host ''
+      Ok 'Julien a accepte : installation'
+      return
+    }
+    if ($r -and $r.statut -eq 'refusee') {
+      Remove-Item -LiteralPath $fichier -ErrorAction SilentlyContinue
+      throw 'Julien a refuse la demande.'
+    }
+    Write-Host -NoNewline '.'
+    Start-Sleep 10
+  }
+}
+
 function Main {
   Write-Host ''
   Write-Host '  ============================================' -ForegroundColor Yellow
-  Write-Host "    Lucky Miner : installation pour $Nom" -ForegroundColor Yellow
+  Write-Host "    Lucky Miner : installation $(if ($Nom.StartsWith('__')) { 'sur ton PC' } else { "pour $Nom" })" -ForegroundColor Yellow
   Write-Host '  ============================================' -ForegroundColor Yellow
   Write-Host '  Ton PC va miner du Bitcoin en solo avec sa carte graphique'
   Write-Host '  (pause automatique pendant les jeux). Tu pourras tout arreter'
   Write-Host '  depuis le panneau, avec ton identifiant et ton mot de passe.'
+  if ($Adresse.StartsWith('__')) { Inscription }
 
   # 1. Tailscale : le réseau privé qui relie ton PC au serveur.
   Etape 'Reseau prive (Tailscale)'
@@ -142,6 +223,10 @@ function Main {
   Get-Content (Join-Path $Dossier 'agent.log') -Tail 6 -ErrorAction SilentlyContinue
   Write-Host ''
   Write-Host "  C'est fini ! Ton PC apparait dans le panneau : $Adresse" -ForegroundColor Green
+  if ($Identifiant) {
+    Write-Host "  Connecte-toi avec ton nom d'utilisateur « $Identifiant » et ton mot de passe."
+    Start-Process $Adresse
+  }
   Write-Host '  Pour tout desinstaller : supprime le dossier LuckyMiner et le raccourci'
   Write-Host '  « Lucky Miner » du dossier Demarrage (Win+R, shell:startup).'
 }

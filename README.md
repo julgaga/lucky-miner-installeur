@@ -7,8 +7,11 @@ sur le PC d'un pote, relié au panneau de Julien.
    - **Windows 10/11** : `installer-lucky-miner.bat`, à lancer d'un double-clic ;
    - **Linux** (Fedora, Ubuntu, Arch…) : `installer-lucky-miner.sh`, à lancer avec
      `bash installer-lucky-miner.sh` (pas en root, il demande sudo lui-même).
-2. Quand il le demande, colle le **code d'installation** (`LM1-…`) que Julien t'a envoyé.
-   Ce code est personnel : il relie ton PC au réseau privé et au panneau.
+2. Une fenêtre te demande de **créer ton compte** (nom d'utilisateur, mot de passe).
+   Ta demande part à Julien ; dès qu'il l'accepte, l'installation continue toute seule.
+   Tu peux fermer et relancer l'installeur pendant l'attente : ta demande est gardée.
+3. À la fin, ton PC mine et tu te connectes au panneau avec ce compte pour le suivre
+   et le piloter (carte graphique, processeur, arrêt).
 
 L'installeur ne contient aucun secret ; il installe Tailscale, Python et l'agent du mineur,
 qui se met ensuite à jour tout seul. Tout s'arrête depuis le panneau.
