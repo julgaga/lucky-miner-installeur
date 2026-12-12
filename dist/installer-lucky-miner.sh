@@ -180,7 +180,15 @@ if [ -z "$(ls /etc/OpenCL/vendors/ 2>/dev/null)" ]; then
     info 'Aucune carte graphique reconnue.'
   fi
 fi
-installer ocl-icd ocl-icd-libopencl1 ocl-icd >/dev/null 2>&1 || true
+# Le chargeur OpenCL (libOpenCL.so.1) : souvent déjà là avec le pilote. On ne bloque jamais ici.
+if ! ldconfig -p 2>/dev/null | grep -q 'libOpenCL\.so\.1'; then
+  info 'Installation du chargeur OpenCL (ocl-icd), 5 minutes maximum...'
+  case "$GESTIONNAIRE" in
+    dnf) sudo timeout 300 dnf install -y ocl-icd || info 'ocl-icd non installé, on continue.' ;;
+    apt) sudo timeout 300 apt-get install -y ocl-icd-libopencl1 || info 'ocl-icd non installé, on continue.' ;;
+    pacman) sudo timeout 300 pacman -S --needed --noconfirm ocl-icd || info 'ocl-icd non installé, on continue.' ;;
+  esac
+fi
 if [ -n "$(ls /etc/OpenCL/vendors/ 2>/dev/null)" ]; then ok "pilote présent ($(ls /etc/OpenCL/vendors/ | tr '\n' ' '))"
 else info 'pas de pilote OpenCL : seul le minage sur processeur sera possible.'; fi
 
